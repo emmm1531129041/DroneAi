@@ -8,6 +8,7 @@ print("正在连接无人机仿真环境...")
 
 # 2. 建立连接
 client.confirmConnection()
+print("当前仿真载具：", client.listVehicles())
 
 print("连接成功！")
 
