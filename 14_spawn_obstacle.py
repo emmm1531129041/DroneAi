@@ -16,7 +16,7 @@ pose = airsim.Pose(
     airsim.Quaternionr(0, 0, 0, 1)
 )
 
-scale = airsim.Vector3r(1, 1, 4)
+scale = airsim.Vector3r(1, 3, 4)
 
 name = client.simSpawnObject(
     NAME,
