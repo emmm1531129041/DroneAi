@@ -6,16 +6,31 @@ import numpy as np
 
 from . import config
 from .navigation import bypass_waypoint, decide, get_heading, normalize_angle, plan_bypass
+from .waypoint import Waypoint
 
 
 @dataclass
 class MissionState:
+    waypoints: tuple[Waypoint, ...] = (config.TARGET,)
+    waypoint_index: int = 0
     mode: str = "NAVIGATE"
-    active_target: tuple[float, float] = config.TARGET
+    bypass_target: Waypoint | None = None
     bypass_count: int = 0
     scan_count: int = 0
     scan_start_yaw: float = 0.0
     scan_target_yaw: float = 0.0
+
+    @property
+    def completed(self):
+        return self.waypoint_index == len(self.waypoints)
+
+    @property
+    def active_target(self):
+        if self.bypass_target is not None:
+            return self.bypass_target
+        if not self.completed:
+            return self.waypoints[self.waypoint_index]
+        return None
 
     def start_scan(self, yaw):
         self.mode = "SCAN"
@@ -30,17 +45,34 @@ class MissionState:
         return self.scan_target_yaw
 
     def start_bypass(self, waypoint):
-        self.active_target = waypoint
+        self.bypass_target = waypoint
         self.bypass_count += 1
         self.mode = "BYPASS"
 
     def resume_navigation(self):
         self.mode = "NAVIGATE"
-        self.active_target = config.TARGET
+        self.bypass_target = None
 
 
-def run_mission(flight, perceive, show_monitor):
-    mission = MissionState()
+def run_mission(
+    flight,
+    perceive,
+    show_monitor,
+    waypoints=None,
+    *,
+    intermediate_arrival_distance=config.WAYPOINT_ARRIVAL_DISTANCE,
+    final_arrival_distance=None,
+):
+    """Follow world-space waypoints and return progress, including on abort.
+
+    waypoint_index is the number of mission waypoints reached. Omitting
+    waypoints selects the original single target. A None final tolerance
+    uses config.ARRIVAL_DISTANCE, which also applies to temporary bypasses.
+    """
+    targets = (config.TARGET,) if waypoints is None else tuple(waypoints)
+    mission = MissionState(waypoints=targets)
+    if mission.completed:
+        return mission
 
     for step in range(config.MAX_MISSION_STEPS):
         if flight.has_collided():
@@ -89,7 +121,16 @@ def run_mission(flight, perceive, show_monitor):
             flight.turn_for_scan(mission.next_scan_yaw())
             continue
 
-        action, yaw_rate, remaining = decide(distances, pose, mission.active_target)
+        arrival_distance = None
+        if mission.mode == "NAVIGATE":
+            arrival_distance = (
+                final_arrival_distance
+                if mission.waypoint_index == len(targets) - 1
+                else intermediate_arrival_distance
+            )
+        action, yaw_rate, remaining = decide(
+            distances, pose, mission.active_target, arrival_distance=arrival_distance
+        )
         print(
             f"第 {step + 1} 次 | "
             f"状态: {mission.mode} | "
@@ -124,8 +165,12 @@ def run_mission(flight, perceive, show_monitor):
                 print("到达绕行点，恢复目标导航")
                 continue
 
-            print("成功到达最终目标")
-            break
+            mission.waypoint_index += 1
+            if mission.completed:
+                print("成功到达最终目标")
+                break
+            print(f"到达航点 {mission.waypoint_index}/{len(targets)}，继续前往下一航点")
+            continue
 
         if action == "HOVER":
             break
@@ -135,3 +180,5 @@ def run_mission(flight, perceive, show_monitor):
         if flight.has_collided():
             print("检测到碰撞，终止任务")
             break
+
+    return mission

@@ -1,5 +1,6 @@
 """A fixed-size occupancy grid indexed by X row and Y column."""
 
+import math
 import operator
 
 import numpy as np
@@ -7,6 +8,8 @@ import numpy as np
 X_MIN, X_MAX = -5.0, 15.0
 Y_MIN, Y_MAX = -10.0, 10.0
 RESOLUTION = 0.5
+DEFAULT_DRONE_RADIUS = 0.3
+DEFAULT_SAFETY_MARGIN = 0.2
 
 _X_EDGES = np.arange(X_MIN, X_MAX + RESOLUTION, RESOLUTION)
 _Y_EDGES = np.arange(Y_MIN, Y_MAX + RESOLUTION, RESOLUTION)
@@ -49,3 +52,28 @@ class GridMap:
         rows = (_X_EDGES[:-1] < x_max) & (_X_EDGES[1:] > x_min)
         cols = (_Y_EDGES[:-1] < y_max) & (_Y_EDGES[1:] > y_min)
         self.grid[np.ix_(rows, cols)] = True
+
+    def inflate(
+        self,
+        drone_radius: float = DEFAULT_DRONE_RADIUS,
+        safety_margin: float = DEFAULT_SAFETY_MARGIN,
+    ) -> "GridMap":
+        """Return a new map with square inflation and an occupied exterior.
+
+        Both distances are in meters. The radius in cells is the ceiling of
+        their sum divided by the resolution. The same radius blocks a band
+        along each map edge. A zero radius returns an independent copy.
+        """
+        if not all(math.isfinite(value) and value >= 0 for value in (drone_radius, safety_margin)):
+            raise ValueError("Drone radius and safety margin must be finite and nonnegative")
+
+        distance = drone_radius + safety_margin
+        # Once the edge bands meet, a larger kernel cannot affect any cells.
+        cells = math.ceil(min(distance / RESOLUTION, min(self.grid.shape) / 2))
+        padded = np.pad(self.grid, cells, constant_values=True)
+        width = 2 * cells + 1
+        neighborhoods = np.lib.stride_tricks.sliding_window_view(padded, (width, width))
+
+        inflated = GridMap()
+        inflated.grid[:] = neighborhoods.any(axis=(-2, -1))
+        return inflated

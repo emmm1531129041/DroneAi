@@ -9,14 +9,18 @@ from .navigation import Pose
 class FlightController:
     def __init__(self, client):
         self.client = client
+        self.control_requested = False
+        self.collision_detected = False
 
-    def prepare(self):
+    def prepare(self, *, require_test_obstacle=True):
         self.client.confirmConnection()
         self.client.reset()
-        if config.TEST_OBSTACLE not in self.client.simListSceneObjects():
-            raise RuntimeError("测试障碍物不存在")
+        if require_test_obstacle:
+            if config.TEST_OBSTACLE not in self.client.simListSceneObjects():
+                raise RuntimeError("测试障碍物不存在")
+            print("已确认测试障碍物存在")
 
-        print("已确认测试障碍物存在")
+        self.control_requested = True
         self.client.enableApiControl(True)
         self.client.armDisarm(True)
 
@@ -24,7 +28,9 @@ class FlightController:
         self.client.takeoffAsync().join()
 
     def has_collided(self):
-        return self.client.simGetCollisionInfo().has_collided
+        collided = self.client.simGetCollisionInfo().has_collided
+        self.collision_detected = self.collision_detected or collided
+        return collided
 
     def read_pose(self):
         state = self.client.getMultirotorState().kinematics_estimated

@@ -27,12 +27,14 @@ def get_heading(pose):
     return np.arctan2(2 * (w * z + x * y), 1 - 2 * (y ** 2 + z ** 2))
 
 
-def decide(distances, pose, target):
+def decide(distances, pose, target, *, arrival_distance=None):
     dx = target[0] - pose.x
     dy = target[1] - pose.y
     remaining = target_distance(dx, dy)
 
-    if remaining <= config.ARRIVAL_DISTANCE:
+    if arrival_distance is None:
+        arrival_distance = config.ARRIVAL_DISTANCE
+    if remaining <= arrival_distance:
         return "ARRIVED", 0, remaining
 
     if not np.all(np.isfinite(distances)):
